@@ -1,11 +1,11 @@
 ---
 title: Flat File Source Configuration
-description: Learn how to configure snapshot-based sources, including CSV and LDIF files, LDAP directories, and Data Sync Config directories.
+description: Learn how to configure snapshot-based sources, including CSV and LDIF files and Data Sync Config directories.
 ---
 
 # Flat File Source Configuration
 
-This document explains how to configure pipeline source objects to read from **snapshots** instead of the real-time Data Sync Config path. Supported sources include CSV and LDIF files in the object store, external LDAP directories, and Data Sync Config directories.
+This document explains how to configure pipeline source objects to read from **snapshots** instead of the real-time Data Sync Config path. Supported sources include CSV and LDIF files in the object store and Data Sync Config directories.
 
 It covers the configuration structure, source-specific examples, SQL transforms for CSV files, polling schedules, retry policies, and configuration fields. It also shows how to combine snapshot-based and real-time sources in a single pipeline.
 
@@ -20,7 +20,7 @@ The `data-dock` block defines the source, polling schedule, retry policy, option
 The source location determines where you declare it:
 
 - Object-store sources: Use the top-level `source` block to specify the file location and `delta-sync.dataset` to define the file format.
-- LDAP and Data Sync Config sources: Use `delta-sync.source` to define the directory source and search settings.
+- Data Sync Config sources: Use `delta-sync.source` to define the directory source and search settings.
 
 Declare the source in only one of these locations.
 
@@ -47,7 +47,7 @@ data-dock:
       csv: { ... }
 ```
 
-For an LDAP or Data Sync Config source, omit the top-level `source`, `transform`, and `delta-sync.dataset` blocks. Define the source under `delta-sync.source` instead:
+For a Data Sync Config source, omit the top-level `source`, `transform`, and `delta-sync.dataset` blocks. Define the source under `delta-sync.source` instead:
 
 ```
 data-dock:
@@ -68,14 +68,14 @@ data-dock:
 The following rules are checked when the configuration is applied:
 
 - `delta-sync` is required.
-- Declare the source in exactly one location: the top-level `source` block for an object-store source, or `delta-sync.source` for an LDAP or Data Sync Config source.
+- Declare the source in exactly one location: the top-level `source` block for an object-store source, or `delta-sync.source` for a Data Sync Config source.
 - An object-store source must use `type: OBJECT_STORE` and specify a non-blank `key-prefix`.
 - A glob `key`, containing `*`, `?`, `[` or `{`, requires a `transform` block. Without a transform, `key` must be a literal filename.
 - A `transform` block is supported only for object-store sources.
 - An object-store source requires `delta-sync.dataset`.
 - When `format` is `CSV`, the dataset must include a `csv` block.
 
-A source object with a `data-dock` block cannot use the source-level `filter` or `limits` fields. To limit the entries included in an LDAP or Data Sync Config snapshot, use `filter` in the corresponding `ldap` or `iddm` block.
+A source object with a `data-dock` block cannot use the source-level `filter` or `limits` fields. To limit the entries included in a Data Sync Config snapshot, use `filter` in the `iddm` block.
 
 ### Attribute selection
 
@@ -83,7 +83,7 @@ Use the source object's `backend-attributes` to select the attributes to emit:
 
 - CSV sources: Columns to retain, matched by name.
 - LDIF sources: Attributes to retain.
-- LDAP and Data Sync Config sources: Attributes to request from the directory server.
+- Data Sync Config sources: Attributes to request from the directory server.
 
 ### Shared settings
 
@@ -337,76 +337,17 @@ data-dock:
       required-columns: [cn, mail, employeeNumber]
 ```
 
-## External LDAP source
+## Data Sync Config source
 
-To read snapshots from an external LDAP server or virtual view, define the connection and search settings under `delta-sync.source.ldap` and set `type` to `LDAP`.
+To read snapshots from Data Sync Config, set `type` to `IDDM` and define the search settings under `delta-sync.source.iddm`.
+
+The source inherits its connection settings and credentials from the deployment. To override the credentials for a specific source, specify `bind-dn` and `bind-password-file` in its `iddm` block. `bind-password-file` specifies the path to a mounted secret file. Inline passwords specified with `bind-password` are rejected.
 
 Use `change-detection` to control when the directory data is exported again:
 
 - `POLLING` (default): Performs a full export during every polling cycle. Use this mode for virtual naming contexts that have neither a changelog nor a CSN.
 - `CSN`: Exports the data again only when the `csn-attribute` value on the `base-dn` entry changes. The default attribute is `contextCSN`.
 - `CHANGELOG`: Reads the changelog, using `cn=changelog` by default, and filters entries by target DN. Falls back to a full export when the gap exceeds `changelog-max-gap`.
-
-### LDAP source with polling
-
-The following example connects to an LDAP server over SSL and performs a full export every 120 seconds:
-
-```
-data-dock:
-  scheduling:
-    polling-interval-seconds: 120
-  retry:
-    max-attempts: 5
-    initial-delay-seconds: 10
-  delta-sync:
-    source:
-      type: LDAP
-      ldap:
-        host: "ad.corp.example.com"
-        port: 636
-        use-ssl: true
-        bind-dn: "cn=svc-sync,ou=ServiceAccounts,dc=corp,dc=example,dc=com"
-        bind-password-file: "/secrets/ad-bind-password"
-        base-dn: "ou=Groups,dc=corp,dc=example,dc=com"
-        object-class: group
-        page-size: 500
-        change-detection: POLLING
-```
-
-### LDAP source with changelog detection
-
-The following example checks the changelog every 120 seconds and falls back to a full export when the gap exceeds 50,000 entries:
-
-```
-data-dock:
-  scheduling:
-    polling-interval-seconds: 120
-  delta-sync:
-    source:
-      type: LDAP
-      ldap:
-        host: "dsee.corp.example.com"
-        port: 389
-        bind-dn: "cn=Directory Manager"
-        bind-password-file: "/secrets/dsee-bind-password"
-        base-dn: "ou=People,dc=corp,dc=example,dc=com"
-        object-class: inetOrgPerson
-        change-detection: CHANGELOG
-        changelog-base-dn: "cn=changelog"
-        changelog-max-gap: 50000
-```
-
-### LDAP credentials
-
-Supply the bind password through `bind-password-file`, which specifies the path to a mounted secret file. Inline passwords specified with `bind-password` are rejected.
-
-If you specify `bind-dn`, you must also specify `bind-password-file`. To bind anonymously, omit `bind-dn`.
-
-## Data Sync Config source
-
-To read snapshots from Data Sync Config, set `type` to `IDDM` and define the search settings under `delta-sync.source.iddm`.
-
-The source inherits its connection settings and credentials from the deployment. To override the credentials for a specific source, specify `bind-dn` and `bind-password-file` in its `iddm` block.
 
 The following example checks for changes every 60 seconds using changelog detection:
 
@@ -479,7 +420,7 @@ The following fields are configured under a source object's `data-dock` block.
 | `scheduling` | Defines the polling interval for all stages. |
 | `retry` | Defines the retry policy for all stages. |
 | `transform` | Defines an optional SQL transform for an object-store source. Required when `key` is a glob pattern. |
-| `delta-sync` | Required. Defines the comparison stage, including the file format or directory source. |
+| `delta-sync` | Required. Defines the comparison stage, including the file format or Data Sync Config source. |
 
 ### `source.object-store`
 
@@ -527,20 +468,13 @@ The following fields are configured under a source object's `data-dock` block.
 | `entity-type-constant` | `inetOrgPerson` | Default `objectClass` value assigned to each row. |
 | `entity-type-column` | None | Column that supplies the `objectClass` value instead of the constant. Rows without a value use `entity-type-constant`. |
 
-### `delta-sync.source`
+### `delta-sync.source.iddm`
 
-Use `type: LDAP` with an `ldap` block for an external LDAP directory. Use `type: IDDM` with an `iddm` block for a Data Sync Config directory.
-
-LDAP sources specify their connection settings in the `ldap` block. Data Sync Config sources inherit their connection settings from the deployment.
-
-The following fields belong in the corresponding `ldap` or `iddm` block. Fields marked "LDAP only" do not apply to `iddm`.
+Use `type: IDDM` with an `iddm` block. Data Sync Config sources inherit their connection settings from the deployment.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `host` | None | LDAP only. Directory server hostname. |
-| `port` | `389` | LDAP only. Directory server port. |
-| `use-ssl` | `false` | LDAP only. Whether to use SSL for the connection. |
-| `bind-dn` | None | DN used to bind to the directory. For LDAP sources, omit this field to bind anonymously. For Data Sync Config sources, use it to override the deployment's default bind DN. Requires `bind-password-file`. |
+| `bind-dn` | None | Overrides the deployment's default bind DN. Requires `bind-password-file`. |
 | `bind-password-file` | None | Path to a mounted secret file containing the bind password. Inline passwords are not supported. |
 | `base-dn` | None | Required. Base DN for the subtree search. |
 | `object-class` | `*` | Object class used to construct the filter `(objectClass=<value>)`. |
